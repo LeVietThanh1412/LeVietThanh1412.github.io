@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ModelLoader, disposeModel } from './models.js';
 import { SceneLighting } from './lighting.js';
-import { FlyNavigation } from './fly-navigation.js';
+import { ViewportNavigation } from './navigation.js';
 
 const defaults = new THREE.Vector3(0.12, 0.24, 1).normalize();
 const unit = 2.7;
@@ -38,7 +38,8 @@ export class Stage {
     this.controls.minDistance = 0.025;
     this.controls.maxDistance = 28;
     this.controls.autoRotateSpeed = 0.75;
-    this.flight = new FlyNavigation(this.camera, this.renderer.domElement, viewport, () => { this.dirty = true; });
+    this.navigation = new ViewportNavigation(this.camera, this.controls.target, this.renderer.domElement, viewport,
+      () => { this.dirty = true; });
     this.sight = new THREE.Vector3();
 
     this.anchor = new THREE.Group();
@@ -96,6 +97,7 @@ export class Stage {
     this.fit();
     this.updateZoomLimits();
     this.reset();
+    this.navigation.setActive(this.mode === 'orbit');
     return asset;
   }
 
@@ -116,7 +118,7 @@ export class Stage {
     const focus = this.asset.focusBounds?.clone().applyMatrix4(this.pivot.matrix);
     this.focusCenter = focus?.getCenter(new THREE.Vector3());
     this.focusSize = focus?.getSize(new THREE.Vector3());
-    this.flight.travelScale = this.focusSize ? THREE.MathUtils.clamp(this.focusSize.length() / 0.7, 0.035, 1) : 1;
+    this.navigation.travelScale = this.focusSize ? THREE.MathUtils.clamp(this.focusSize.length() / 0.7, 0.035, 1) : 1;
     if (this.asset.kind === 'points') this.asset.object.material.size = 0.013 / scale;
     this.updateGround();
     this.dirty = true;
@@ -132,13 +134,8 @@ export class Stage {
     if (this.focusSize) distance = this.frameDistance(this.focusSize, 0.008);
     else if (this.asset?.kind === 'mesh') distance = this.frameDistance(this.viewSize, 3.7);
     this.camera.position.copy(target).addScaledVector(defaults, distance);
-    if (this.flight.active) {
-      this.flight.clearInput();
-      this.camera.lookAt(this.controls.target);
-      this.flight.align();
-    } else {
-      this.controls.update();
-    }
+    this.navigation.clearInput();
+    this.controls.update();
     this.dirty = true;
   }
 
@@ -146,24 +143,8 @@ export class Stage {
     const splats = this.asset?.kind === 'splats';
     this.controls.minDistance = splats ? 0.003 : 0.025;
     this.controls.zoomSpeed = splats ? 1.65 : 1;
-    this.camera.near = this.mode === 'xr' ? 0.02 : splats ? 0.001 : this.flight.active ? 0.004 : 0.008;
+    this.camera.near = this.mode === 'xr' ? 0.02 : splats ? 0.001 : 0.008;
     this.camera.updateProjectionMatrix();
-  }
-
-  setFlight(active) {
-    if (this.flight.active === active || (active && this.mode !== 'orbit')) return;
-    if (active) this.controls.autoRotate = false;
-    this.controls.enabled = this.mode !== 'xr' && !active;
-    this.flight.setActive(active);
-    this.updateZoomLimits();
-    if (!active && this.controls.enabled) {
-      this.camera.getWorldDirection(this.sight);
-      this.controls.target.sub(this.camera.position);
-      const depth = THREE.MathUtils.clamp(this.controls.target.dot(this.sight), this.controls.minDistance, this.controls.maxDistance);
-      this.controls.target.copy(this.camera.position).addScaledVector(this.sight, depth);
-      this.controls.update();
-    }
-    this.dirty = true;
   }
 
   frameDistance(size, minimum) {
@@ -194,7 +175,7 @@ export class Stage {
 
   setMode(mode) {
     this.mode = mode;
-    if (mode !== 'orbit') this.setFlight(false);
+    this.navigation.setActive(mode === 'orbit' && !!this.asset);
     this.updateZoomLimits();
     this.viewport.classList.toggle('camera-live', mode === 'camera');
     document.body.classList.toggle('in-xr', mode === 'xr');
@@ -329,9 +310,8 @@ export class Stage {
         this.reticle.matrixWorldNeedsUpdate = true;
         if (!this.anchor.visible) this.onXRHint('Chạm vào bề mặt để đặt model.');
       }
-    } else if (this.flight.active) {
-      this.flight.update(elapsed);
     } else if (this.controls.enabled) {
+      this.navigation.update(elapsed);
       this.controls.update(elapsed);
     }
     if (this.dirty || frame || this.asset?.mixer) {

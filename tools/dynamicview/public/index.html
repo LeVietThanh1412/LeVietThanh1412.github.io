@@ -66,7 +66,6 @@
         </div>
         <div class="modes">
           <button class="button mode-button" id="orbit" type="button" aria-pressed="true">3D</button>
-          <button class="button mode-button" id="fly" type="button" aria-pressed="false" disabled>Bay</button>
           <button class="button mode-button" id="ar" type="button" aria-pressed="false"><span class="ar-glyph" aria-hidden="true">⌑</span> AR</button>
         </div>
       </header>
@@ -79,6 +78,7 @@
           <button class="tool" id="reset" type="button" aria-label="Đặt lại góc nhìn" title="Đặt lại góc nhìn">◎</button>
           <button class="tool" id="flip" type="button" aria-label="Lật model 180 độ" title="Lật model 180°" aria-pressed="false">↶</button>
           <button class="tool" id="spin" type="button" aria-label="Tự động xoay" title="Tự động xoay" aria-pressed="false">▷</button>
+          <button class="tool move-pad-toggle" id="move-pad-toggle" type="button" aria-label="Phím di chuyển" title="Phím di chuyển" aria-expanded="false" aria-controls="move-pad" hidden>✥</button>
           <button class="tool" id="lighting-toggle" type="button" aria-label="Ánh sáng" title="Ánh sáng" aria-expanded="false" aria-controls="lighting-panel" hidden>☼</button>
           <button class="tool" id="fullscreen" type="button" aria-label="Toàn màn hình" title="Toàn màn hình">⛶</button>
         </div>
@@ -91,21 +91,20 @@
           <label class="lighting-shadow"><input id="light-shadow" type="checkbox" checked> Đổ bóng</label>
         </div>
         <div class="stage-message" id="stage-message" role="status" hidden></div>
-        <div class="flight-reticle" id="flight-reticle" aria-hidden="true" hidden></div>
-        <div class="flight-pad" id="flight-pad" role="group" aria-label="Di chuyển trong không gian" hidden>
-          <div class="flight-directions">
-            <button type="button" data-flight-move="forward" aria-label="Tiến">↑</button>
-            <button type="button" data-flight-move="left" aria-label="Dịch trái">←</button>
-            <button type="button" data-flight-move="back" aria-label="Lùi">↓</button>
-            <button type="button" data-flight-move="right" aria-label="Dịch phải">→</button>
+        <div class="move-pad" id="move-pad" role="group" aria-label="Di chuyển trong không gian" hidden>
+          <div class="move-directions">
+            <button type="button" data-move="forward" aria-label="Tiến">↑</button>
+            <button type="button" data-move="left" aria-label="Dịch trái">←</button>
+            <button type="button" data-move="back" aria-label="Lùi">↓</button>
+            <button type="button" data-move="right" aria-label="Dịch phải">→</button>
           </div>
-          <div class="flight-height">
-            <button type="button" data-flight-move="up">Lên</button>
-            <button type="button" id="flight-slow" aria-pressed="false">Chậm</button>
-            <button type="button" data-flight-move="down">Xuống</button>
+          <div class="move-height">
+            <button type="button" data-move="up">Lên</button>
+            <button type="button" id="move-slow" aria-pressed="false">Chậm</button>
+            <button type="button" data-move="down">Xuống</button>
           </div>
         </div>
-        <div class="viewport-hint" id="view-hint">Kéo để xoay · Chuột phải để dịch · Cuộn để zoom</div>
+        <div class="viewport-hint" id="view-hint">WASD / ↑ ↓ ← → để di chuyển · Kéo để xoay · Cuộn để zoom</div>
       </div>
       <footer class="studio-footer">
         <span id="model-info">Đang đọc thư viện</span>

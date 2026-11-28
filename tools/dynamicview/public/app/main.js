@@ -14,7 +14,8 @@ const modelList = byId('model-list');
 const stageMessage = byId('stage-message');
 const lightingToggle = byId('lighting-toggle');
 const lightingPanel = byId('lighting-panel');
-const flightToggle = byId('fly');
+const movePad = byId('move-pad');
+const movePadToggle = byId('move-pad-toggle');
 const touchPrimary = matchMedia('(pointer: coarse)');
 const descriptions = { mesh: 'Lưới 3D', splats: 'Gaussian Splatting', points: 'Đám mây điểm' };
 const symbols = { glb: '◇', usdz: '▱', ply: '⁙', splat: '⁙', ksplat: '⁙', spz: '⁙' };
@@ -23,6 +24,7 @@ let snapshot;
 let stage;
 let desiredId;
 let controller;
+let movePadOpen = false;
 let uploadInProgress = false;
 let objectURL;
 let noticeTimer;
@@ -52,22 +54,20 @@ function connection(live, peers) {
 
 function renderNavigation() {
   const mode = stage?.mode ?? 'orbit';
-  const flying = !!stage?.flight.active;
-  byId('orbit').setAttribute('aria-pressed', mode === 'orbit' && !flying);
-  byId('ar').setAttribute('aria-pressed', mode !== 'orbit');
-  flightToggle.setAttribute('aria-pressed', flying);
-  flightToggle.disabled = !stage?.asset || mode === 'xr';
-  viewport.classList.toggle('is-flying', flying);
-  byId('flight-reticle').hidden = byId('flight-pad').hidden = !flying;
-  byId('spin').disabled = flying;
-  byId('spin').setAttribute('aria-pressed', !!stage?.controls.autoRotate);
-  byId('view-label').textContent = mode === 'camera' ? 'CAMERA LIVE' : flying ? 'BAY' : 'PERSPECTIVE';
   const touch = touchPrimary.matches;
-  byId('view-hint').textContent = flying
-    ? (touch ? 'Kéo để nhìn · Giữ các nút để bay'
-      : 'Kéo để nhìn · WASD để bay · Q/E xuống/lên · Shift đi chậm')
-    : (touch ? 'Kéo để xoay · Hai ngón để dịch hoặc chụm zoom'
-      : 'Kéo để xoay · Chuột phải để dịch · Cuộn để zoom');
+  byId('orbit').setAttribute('aria-pressed', mode === 'orbit');
+  byId('ar').setAttribute('aria-pressed', mode !== 'orbit');
+  movePadToggle.hidden = mode !== 'orbit' || !stage?.asset;
+  movePad.hidden = movePadToggle.hidden || !movePadOpen;
+  movePadToggle.setAttribute('aria-expanded', !movePad.hidden);
+  byId('view-label').textContent = mode === 'camera' ? 'CAMERA LIVE' : 'PERSPECTIVE';
+  if (touch) {
+    byId('view-hint').textContent = movePad.hidden ? 'Kéo để xoay · Hai ngón để dịch hoặc chụm zoom'
+      : 'Kéo để xoay · Giữ phím trên màn hình để di chuyển';
+  } else {
+    byId('view-hint').textContent = mode === 'orbit' ? 'WASD / ↑ ↓ ← → để di chuyển · Kéo để xoay · Cuộn để zoom'
+      : 'Kéo để xoay · Cuộn để zoom';
+  }
 }
 
 function modeChanged(mode) {
@@ -461,26 +461,15 @@ byId('ar').addEventListener('click', () => {
   arDialog.showModal();
   refreshAR();
 });
-byId('orbit').addEventListener('click', () => {
-  if (!stage) return;
-  stage.stopCamera();
-  stage.setFlight(false);
+byId('orbit').addEventListener('click', () => stage?.stopCamera());
+movePadToggle.addEventListener('click', () => {
+  movePadOpen = !movePadOpen;
+  if (!movePadOpen) stage.navigation.clearInput();
   renderNavigation();
 });
-flightToggle.addEventListener('click', () => {
-  stage.stopCamera();
-  stage.setFlight(!stage.flight.active);
-  renderNavigation();
-});
-byId('flight-slow').addEventListener('click', (event) => {
-  stage.flight.slow = !stage.flight.slow;
-  event.currentTarget.setAttribute('aria-pressed', stage.flight.slow);
-});
-viewport.addEventListener('keydown', (event) => {
-  if (event.code !== 'Escape' || !stage?.flight.active || event.target !== stage.renderer.domElement) return;
-  stage.setFlight(false);
-  renderNavigation();
-  if (!document.fullscreenElement && !viewport.classList.contains('canvas-full')) flightToggle.focus();
+byId('move-slow').addEventListener('click', (event) => {
+  stage.navigation.slow = !stage.navigation.slow;
+  event.currentTarget.setAttribute('aria-pressed', stage.navigation.slow);
 });
 touchPrimary.addEventListener('change', renderNavigation);
 byId('camera').addEventListener('click', () => {

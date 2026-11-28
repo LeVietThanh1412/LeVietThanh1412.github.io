@@ -16,9 +16,9 @@ npm run build
 
 ## Di chuyển và xem cận cảnh
 
-- **3D** · Kéo chuột trái để xoay, kéo chuột phải để dịch khung hình, cuộn để zoom về phía con trỏ. Trên điện thoại, rê hai ngón để dịch và chụm để zoom.
-- **Bay** · Kéo trong khung xem để đổi hướng nhìn, dùng **WASD** để tiến, lùi và dịch ngang, dùng **Q/E** để xuống hoặc lên. Cuộn để tiến lùi theo hướng đang nhìn. Giữ **Shift** để đi chậm khi soi cận cảnh.
-- Trên điện thoại, bấm **Bay**, kéo một ngón để nhìn rồi giữ các nút di chuyển. Bật **Chậm** để chỉnh từng chút. Nút **◎** đưa camera về góc nhìn ban đầu. Bấm **3D** để tiếp tục xoay quanh điểm đang nhìn.
+- Dùng **WASD** hoặc **↑ ↓ ← →** ngay trong chế độ **3D** để tiến, lùi và dịch ngang. Dùng **Q/E** để xuống hoặc lên, giữ **Shift** để đi chậm.
+- Kéo chuột trái để xoay quanh điểm nhìn, kéo chuột phải để dịch khung hình, cuộn để zoom về phía con trỏ. Giữ **Alt** khi kéo chuột trái để nhìn quanh từ vị trí hiện tại.
+- Trên điện thoại, rê hai ngón để dịch và chụm để zoom. Bấm **✥ Phím di chuyển** để hiện các nút giữ tiến, lùi, dịch, lên và xuống. Bật **Chậm** để chỉnh từng chút. Nút **◎** đưa camera về góc ban đầu.
 - Với cảnh 3DGS có nhiều vùng rìa, viewer mở gần phần giữa có dữ liệu dày hơn. **◎** trở về góc cận này và có thể cuộn lùi để xem rộng hơn.
 
 ## Chiều model, ánh sáng và bóng

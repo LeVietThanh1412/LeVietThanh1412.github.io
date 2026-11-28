@@ -8,10 +8,12 @@ const keyDirections = {
 const speed = 1.35;
 const slowScale = 0.16;
 const maxPitch = Math.PI / 2 - 0.001;
+const editor = 'input:not([type=file]), textarea, select, [contenteditable]:not([contenteditable=false])';
 
-export class FlyNavigation {
-  constructor(camera, canvas, viewport, redraw) {
+export class ViewportNavigation {
+  constructor(camera, target, canvas, viewport, redraw) {
     this.camera = camera;
+    this.target = target;
     this.canvas = canvas;
     this.redraw = redraw;
     this.active = false;
@@ -24,17 +26,23 @@ export class FlyNavigation {
 
     canvas.tabIndex = 0;
     canvas.addEventListener('pointerdown', (event) => {
-      if (!this.active || event.button !== 0 || this.look) return;
+      if (!this.active || event.button !== 0 || !event.altKey || this.look) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
       canvas.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
+      this.angles.setFromQuaternion(camera.quaternion);
+      this.angles.z = 0;
       this.look = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    });
+    }, { capture: true });
     canvas.addEventListener('pointermove', (event) => {
       const look = this.look;
       if (look?.id !== event.pointerId) return;
       this.angles.y -= (event.clientX - look.x) * 0.004;
       this.angles.x = MathUtils.clamp(this.angles.x - (event.clientY - look.y) * 0.004, -maxPitch, maxPitch);
-      this.camera.quaternion.setFromEuler(this.angles);
+      const distance = camera.position.distanceTo(target);
+      camera.quaternion.setFromEuler(this.angles);
+      target.set(0, 0, -distance).applyQuaternion(camera.quaternion).add(camera.position);
       look.x = event.clientX;
       look.y = event.clientY;
       this.redraw();
@@ -42,30 +50,23 @@ export class FlyNavigation {
     canvas.addEventListener('lostpointercapture', (event) => {
       if (this.look?.id === event.pointerId) this.look = null;
     });
-    canvas.addEventListener('wheel', (event) => {
-      if (!this.active || event.ctrlKey || event.deltaY === 0) return;
-      event.preventDefault();
-      const scale = [1, 16, canvas.clientHeight][event.deltaMode] || 1;
-      const delta = MathUtils.clamp(event.deltaY * scale, -120, 120);
-      this.camera.translateZ(delta * 0.0035 * this.speedScale);
-      this.redraw();
-    }, { passive: false });
-
-    viewport.addEventListener('keydown', (event) => {
-      if (!this.active || event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input, textarea, select')) return;
-      if (!(event.code in keyDirections) && !event.code.startsWith('Shift')) return;
-      if (event.code.startsWith('Arrow')) event.preventDefault();
+    window.addEventListener('keydown', (event) => {
+      if (!this.active || event.defaultPrevented || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+      const element = event.target;
+      if (element instanceof HTMLElement && (element.isContentEditable || element.matches(editor))) return;
+      const direction = keyDirections[event.code];
+      if (event.altKey && !this.look) return;
+      if (!direction && event.code !== 'ShiftLeft' && event.code !== 'ShiftRight') return;
+      if (direction) event.preventDefault();
+      if (this.keys.has(event.code)) return;
       this.keys.add(event.code);
+      if (direction) this.update(0.022);
     });
     window.addEventListener('keyup', (event) => this.keys.delete(event.code));
     window.addEventListener('blur', () => this.clearInput());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.clearInput(); });
-    viewport.addEventListener('focusout', (event) => {
-      if (!viewport.contains(event.relatedTarget)) this.clearInput();
-    });
-
-    for (const button of viewport.querySelectorAll('[data-flight-move]')) {
-      const direction = button.dataset.flightMove;
+    for (const button of viewport.querySelectorAll('[data-move]')) {
+      const direction = button.dataset.move;
       button.addEventListener('pointerdown', (event) => {
         if (!this.active || event.button !== 0) return;
         button.setPointerCapture(event.pointerId);
@@ -86,17 +87,7 @@ export class FlyNavigation {
 
   setActive(active) {
     this.active = active;
-    if (active) {
-      this.align();
-      this.canvas.focus({ preventScroll: true });
-    } else {
-      this.clearInput();
-    }
-  }
-
-  align() {
-    this.angles.setFromQuaternion(this.camera.quaternion);
-    this.angles.z = 0;
+    if (!active) this.clearInput();
   }
 
   clearInput() {
@@ -111,10 +102,15 @@ export class FlyNavigation {
   }
 
   update(elapsed) {
-    if (!this.keys.size && !this.buttons.size) return;
+    if (!this.active || (!this.keys.size && !this.buttons.size)) return;
+    const focused = document.activeElement;
+    if (document.querySelector('dialog[open]') || focused?.isContentEditable || focused?.matches(editor)) {
+      this.clearInput();
+      return;
+    }
     const directions = new Set();
     for (const key of this.keys) directions.add(keyDirections[key]);
-    for (const button of this.buttons.values()) directions.add(button.dataset.flightMove);
+    for (const button of this.buttons.values()) directions.add(button.dataset.move);
     this.move(directions, elapsed);
   }
 
@@ -125,8 +121,9 @@ export class FlyNavigation {
     if (!elapsed || !(across || forward || rise)) return;
     this.step.set(across, 0, -forward).applyQuaternion(this.camera.quaternion);
     this.step.y += rise;
-    this.step.clampLength(0, 1);
-    this.camera.position.addScaledVector(this.step, speed * this.speedScale * elapsed);
+    this.step.clampLength(0, 1).multiplyScalar(speed * this.speedScale * elapsed);
+    this.camera.position.add(this.step);
+    this.target.add(this.step);
     this.redraw();
   }
 }
