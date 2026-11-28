@@ -1,4 +1,5 @@
 import { Stage } from './stage.js';
+import { sceneViewerFallback, sceneViewerIntent, usdzMime } from './ar.js';
 
 const byId = (id) => document.getElementById(id);
 const standalone = document.documentElement.dataset.runtime === 'static';
@@ -10,6 +11,13 @@ const shareDialog = byId('share-dialog');
 const arDialog = byId('ar-dialog');
 const arStatus = byId('ar-status');
 const quickLook = byId('quick-look');
+const arButton = byId('ar');
+const nativeAR = byId('ar-native');
+const arOptions = byId('ar-options-button');
+const sceneViewer = byId('scene-viewer');
+const quickLookSupported = quickLook.relList.supports('ar');
+const androidSceneViewer = /android/i.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent)
+  && !/;\s*wv\)/.test(navigator.userAgent);
 const modelList = byId('model-list');
 const stageMessage = byId('stage-message');
 const lightingToggle = byId('lighting-toggle');
@@ -26,7 +34,10 @@ let desiredId;
 let controller;
 let movePadOpen = false;
 let uploadInProgress = false;
-let objectURL;
+let quickPackage;
+let webXRSupported = false;
+let sceneViewerBlocked = false;
+let arLaunching = false;
 let noticeTimer;
 let socket;
 let reconnectDelay = 500;
@@ -56,7 +67,7 @@ function renderNavigation() {
   const mode = stage?.mode ?? 'orbit';
   const touch = touchPrimary.matches;
   byId('orbit').setAttribute('aria-pressed', mode === 'orbit');
-  byId('ar').setAttribute('aria-pressed', mode !== 'orbit');
+  arButton.setAttribute('aria-pressed', mode !== 'orbit');
   movePadToggle.hidden = mode !== 'orbit' || !stage?.asset;
   movePad.hidden = movePadToggle.hidden || !movePadOpen;
   movePadToggle.setAttribute('aria-expanded', !movePad.hidden);
@@ -72,6 +83,7 @@ function renderNavigation() {
 
 function modeChanged(mode) {
   renderNavigation();
+  renderAR();
   showLighting(false);
   if (mode === 'xr') controller?.abort();
   if (mode === 'orbit' && snapshot && desiredId !== stage.asset?.id) showModel(desiredId);
@@ -180,14 +192,6 @@ async function selectModel(id) {
   }
 }
 
-function resetQuickLook() {
-  if (objectURL) URL.revokeObjectURL(objectURL);
-  objectURL = null;
-  quickLook.hidden = true;
-  quickLook.removeAttribute('href');
-  quickLook.removeAttribute('download');
-}
-
 function showLighting(open) {
   lightingPanel.hidden = !open;
   lightingToggle.setAttribute('aria-expanded', open);
@@ -196,6 +200,7 @@ function showLighting(open) {
 async function showModel(id) {
   desiredId = id;
   markSelection();
+  syncQuickLook();
   if (!stage || stage.mode === 'xr') return;
   const model = snapshot.models.find((entry) => entry.id === id);
   if (!model || (controller?.id === id && !controller.signal.aborted)) return;
@@ -212,7 +217,6 @@ async function showModel(id) {
   try {
     const asset = await stage.show(model, current.signal);
     if (current.signal.aborted) return;
-    resetQuickLook();
     byId('flip').setAttribute('aria-pressed', 'false');
     lightingToggle.hidden = asset.kind !== 'mesh';
     if (lightingToggle.hidden) showLighting(false);
@@ -227,7 +231,7 @@ async function showModel(id) {
     download.hidden = false;
     stageStatus();
     markSelection();
-    if (arDialog.open) refreshAR();
+    syncQuickLook();
   } catch (error) {
     if (!current.signal.aborted) stageStatus(`Không mở được ${model.name}. ${error.message}`);
   } finally {
@@ -241,7 +245,7 @@ function uploadFile(file) {
   if (!Object.hasOwn(symbols, extension)) return notice('Chọn tệp PLY, GLB, USDZ, SPLAT, KSPLAT hoặc SPZ.');
   if (file.size < 4) return notice('Tệp rỗng hoặc không có dữ liệu hợp lệ.');
   if (standalone) {
-    const data = extension === 'usdz' ? new Blob([file], { type: 'model/vnd.usdz+zip' }) : file;
+    const data = extension === 'usdz' ? new Blob([file], { type: usdzMime }) : file;
     const model = {
       id: 'local-' + snapshot.models.length, name: file.name, type: extension, size: file.size,
       url: URL.createObjectURL(data)
@@ -331,93 +335,149 @@ async function openShare() {
   shareDialog.showModal();
 }
 
-let arRefresh = 0;
-async function refreshAR() {
-  const refresh = ++arRefresh;
+function arModel() {
+  return snapshot?.models.find((model) => model.id === desiredId);
+}
+
+function arAsset() {
   const asset = stage?.asset;
+  return asset?.id === desiredId ? asset : null;
+}
+
+async function makeQuickPackage(original, signal) {
+  if (!original) return stage.makeQuickLook(signal);
+  const response = await fetch(original.url, { signal });
+  if (!response.ok) throw new Error('Không tải được tệp USDZ (' + response.status + ').');
+  return new Blob([await response.arrayBuffer()], { type: usdzMime });
+}
+
+function syncQuickLook(retry = false) {
+  const model = arModel();
+  const original = model?.type === 'usdz' ? model : null;
+  const asset = arAsset();
+  const candidate = quickLookSupported && (original || (asset?.exportable && asset));
+  const flipped = !original && !!stage?.flip;
+  if (quickPackage && quickPackage.candidate === candidate && quickPackage.flipped === flipped && !retry) {
+    renderAR();
+    return;
+  }
+  quickPackage?.controller?.abort();
+  if (quickPackage?.ownedUrl) URL.revokeObjectURL(quickPackage.ownedUrl);
+  quickPackage = undefined;
+  if (candidate) {
+    const filename = original ? (original.sample ? 'orbit.usdz' : original.name)
+      : candidate.name.replace(/\.[^.]+$/, '') + '.usdz';
+    const next = { candidate, flipped, filename };
+    quickPackage = next;
+    if (original && !original.staticDemo) {
+      next.href = new URL(original.url, location.href).href;
+    } else {
+      next.controller = new AbortController();
+      makeQuickPackage(original, next.controller.signal).then((blob) => {
+        if (quickPackage !== next) return;
+        next.href = next.ownedUrl = URL.createObjectURL(blob);
+        renderAR();
+      }).catch((error) => {
+        if (quickPackage !== next) return;
+        next.error = error.message;
+        renderAR();
+      });
+    }
+  }
+  renderAR();
+}
+
+function setARLink(link, href, download) {
+  link.hidden = !href;
+  if (href) link.href = href;
+  else link.removeAttribute('href');
+  if (href?.startsWith('blob:') && download) link.download = download;
+  else link.removeAttribute('download');
+}
+
+function arRoutes() {
+  const model = arModel();
+  const asset = arAsset();
+  const scene = androidSceneViewer && isSecureContext && !sceneViewerBlocked && !config?.localCA
+    ? sceneViewerIntent(model, location.href) : null;
+  return {
+    model,
+    webxr: !!asset && webXRSupported,
+    camera: !!asset && !!navigator.mediaDevices?.getUserMedia,
+    scene,
+    quick: quickPackage?.href
+  };
+}
+
+function renderAR() {
+  const { model, webxr, camera, scene, quick } = arRoutes();
+  const preview = !stage || stage.mode === 'orbit';
+  const native = preview && !arLaunching && !webxr ? (scene || quick) : null;
+  const opensQuickLook = !!native && !scene;
+  setARLink(nativeAR, native, opensQuickLook ? quickPackage.filename : null);
+  if (opensQuickLook) nativeAR.rel = 'ar';
+  else nativeAR.removeAttribute('rel');
+  nativeAR.setAttribute('aria-label', opensQuickLook ? 'Mở AR Quick Look' : 'Mở AR Scene Viewer');
+  arButton.hidden = !!native;
+  arButton.disabled = arLaunching;
+  arOptions.hidden = !preview || (!webxr && !native);
+  setARLink(quickLook, quick, quickPackage?.filename);
+  setARLink(sceneViewer, scene);
+  byId('webxr').hidden = !webxr;
+  byId('webxr').disabled = arLaunching;
+  byId('camera').hidden = !camera;
+  byId('camera').disabled = arLaunching;
+  byId('prepare-usdz').hidden = !quickPackage?.error;
+
+  const https = !standalone && config ? pairingAddresses().https : null;
+  setARLink(byId('secure-link'), isSecureContext ? null : https);
   const help = byId('ar-help');
-  const camera = byId('camera');
-  const webxr = byId('webxr');
-  const prepare = byId('prepare-usdz');
-  const secure = byId('secure-link');
-  const quick = quickLook.relList.supports('ar');
-  camera.hidden = webxr.hidden = prepare.hidden = secure.hidden = quickLook.hidden = true;
-  if (!asset) {
-    help.textContent = 'Mở một model trước khi bật camera.';
-    return;
-  }
-  if (quick && asset.type === 'usdz') {
-    if (asset.usdzBlob && !objectURL) objectURL = URL.createObjectURL(asset.usdzBlob);
-    quickLook.href = objectURL || asset.url;
-    if (quickLook.href.startsWith('blob:')) {
-      quickLook.download = asset.sample ? 'orbit.usdz' : asset.name;
-    }
-  }
-  quickLook.hidden = !quick || !quickLook.hasAttribute('href');
-  prepare.hidden = !quick || !asset.exportable || !quickLook.hidden;
-  camera.hidden = !navigator.mediaDevices?.getUserMedia;
-  const https = standalone ? null : pairingAddresses().https;
-  if (!isSecureContext) {
-    if (https) {
-      secure.href = https;
-      secure.hidden = false;
-    }
-    help.textContent = quick && !quickLook.hidden
-      ? 'USDZ mở được bằng Quick Look. Chế độ chồng camera cần HTTPS.'
-      : 'WebXR và chế độ chồng camera cần mở trang bằng HTTPS.';
-    if (config.localCA) arStatus.textContent = 'Cài chứng chỉ trong mục Kết nối điện thoại trước khi mở HTTPS.';
-    if (!https && !standalone) arStatus.textContent = 'Máy tính chưa bật HTTPS. Xem cách bật trong README.';
-    return;
-  }
-  help.textContent = quick
-    ? 'Quick Look đặt model dạng lưới vào không gian. Chồng camera cho phép xoay và zoom mọi model bằng tay.'
-    : 'Chồng camera hiển thị model trên camera trực tiếp và dùng thao tác kéo, chụm để chỉnh góc nhìn.';
-  const supported = await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false);
-  if (refresh !== arRefresh || !arDialog.open || !supported) return;
-  webxr.hidden = false;
-  help.textContent = asset.kind === 'mesh'
-    ? 'Đặt model lên sàn hoặc mặt bàn để thấy bóng. WebXR dùng ánh sáng ngoài đời khi thiết bị hỗ trợ.'
-    : 'WebXR nhận diện bề mặt để đặt model. Bạn cũng có thể xoay model trên nền camera.';
+  if (!model) help.textContent = 'Mở một model trước khi bật camera.';
+  else if (quickPackage?.error) help.textContent = 'Chưa chuẩn bị được Quick Look. ' + quickPackage.error;
+  else if (quickPackage && !quick) help.textContent = 'Đang chuẩn bị tệp USDZ. Nút Quick Look sẽ hiện khi tệp sẵn sàng.';
+  else if (webxr) help.textContent = 'Di chuyển điện thoại để tìm mặt bàn hoặc sàn, rồi chạm để đặt model.';
+  else if (scene || quick) help.textContent = 'Mở model trong trình xem AR của thiết bị để đặt vào không gian.';
+  else if (!isSecureContext) help.textContent = config?.localCA
+    ? 'Cài chứng chỉ trong mục Kết nối điện thoại rồi mở trang HTTPS để bật camera.'
+    : 'Mở viewer qua HTTPS để bật camera.';
+  else if (camera) help.textContent = 'Thiết bị chưa có chế độ đặt model vào không gian. Bạn có thể chồng model lên camera.';
+  else help.textContent = 'Hãy mở viewer trên trình duyệt điện thoại có hỗ trợ AR hoặc camera.';
+}
+
+function openAROptions(message = '') {
+  arStatus.textContent = message;
+  renderAR();
+  if (!arDialog.open) arDialog.showModal();
+}
+
+async function detectWebXR() {
+  const xr = navigator.xr;
+  webXRSupported = !!(isSecureContext && xr && await xr.isSessionSupported('immersive-ar').catch(() => false));
+  renderAR();
+}
+
+function handleSceneFallback() {
+  if (location.hash !== sceneViewerFallback) return;
+  sceneViewerBlocked = true;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  openAROptions('Không mở được Scene Viewer. Kiểm tra Google Play Services for AR hoặc chọn camera.');
 }
 
 async function launchAR(kind) {
-  const camera = byId('camera');
-  const webxr = byId('webxr');
-  camera.disabled = webxr.disabled = true;
+  if (arLaunching || !arAsset()) return;
+  arLaunching = true;
+  renderAR();
   arStatus.textContent = 'Đang mở camera…';
   try {
     await (kind === 'xr' ? stage.startXR() : stage.startCamera());
     if (arDialog.open) arDialog.close();
   } catch (error) {
-    arStatus.textContent = error.name === 'NotAllowedError'
-      ? 'Quyền camera bị từ chối. Hãy kiểm tra quyền truy cập của trình duyệt.'
-      : `Không bật được camera. ${error.message}`;
+    openAROptions(error.name === 'NotAllowedError'
+      ? 'Quyền AR hoặc camera bị từ chối. Hãy kiểm tra quyền truy cập của trình duyệt.'
+      : 'Không mở được chế độ AR. ' + error.message);
   } finally {
-    camera.disabled = webxr.disabled = false;
-  }
-}
-
-async function prepareUSDZ() {
-  const asset = stage.asset;
-  const button = byId('prepare-usdz');
-  button.disabled = true;
-  arStatus.textContent = 'Đang tạo bản USDZ…';
-  try {
-    const url = await stage.makeQuickLook();
-    if (stage.asset !== asset) {
-      URL.revokeObjectURL(url);
-      return;
-    }
-    objectURL = url;
-    quickLook.href = url;
-    quickLook.download = 'model.usdz';
-    quickLook.hidden = false;
-    button.hidden = true;
-    arStatus.textContent = 'Bản Quick Look đã sẵn sàng.';
-  } catch (error) {
-    arStatus.textContent = `Không tạo được bản USDZ. ${error.message}`;
-  } finally {
-    button.disabled = false;
+    arLaunching = false;
+    renderAR();
   }
 }
 
@@ -454,13 +514,12 @@ byId('copy').addEventListener('click', async () => {
     byId('pair-note').textContent = 'Nhấn giữ vào liên kết để sao chép.';
   }
 });
-byId('ar').addEventListener('click', () => {
-  if (!config || !stage?.asset) return notice('Mở model trước khi bật camera.');
-  if (controller) return notice('Đợi model tải xong rồi mở camera.');
-  arStatus.textContent = '';
-  arDialog.showModal();
-  refreshAR();
+arButton.addEventListener('click', () => {
+  if (!config || !arModel()) return notice('Mở model trước khi bật camera.');
+  if (stage?.mode === 'orbit' && arRoutes().webxr) launchAR('xr');
+  else openAROptions();
 });
+arOptions.addEventListener('click', () => openAROptions());
 byId('orbit').addEventListener('click', () => stage?.stopCamera());
 movePadToggle.addEventListener('click', () => {
   movePadOpen = !movePadOpen;
@@ -477,12 +536,12 @@ byId('camera').addEventListener('click', () => {
   else launchAR('camera');
 });
 byId('webxr').addEventListener('click', () => launchAR('xr'));
-byId('prepare-usdz').addEventListener('click', prepareUSDZ);
+byId('prepare-usdz').addEventListener('click', () => syncQuickLook(true));
 byId('reset').addEventListener('click', () => stage?.reset());
 byId('flip').addEventListener('click', () => {
   if (!stage?.asset) return;
   stage.rotate();
-  if (objectURL) resetQuickLook();
+  syncQuickLook();
   byId('flip').setAttribute('aria-pressed', stage.flip);
 });
 byId('spin').addEventListener('click', () => {
@@ -528,6 +587,9 @@ try {
   stageStatus('Hãy mở viewer bằng trình duyệt có hỗ trợ WebGL 2.');
 }
 
+detectWebXR();
+navigator.xr?.addEventListener?.('devicechange', detectWebXR);
+
 try {
   if (standalone) {
     byId('share').hidden = true;
@@ -546,3 +608,6 @@ try {
 } catch (error) {
   notice(`Không mở được thư viện. ${error.message}`);
 }
+
+window.addEventListener('hashchange', handleSceneFallback);
+handleSceneFallback();

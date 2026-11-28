@@ -61,10 +61,13 @@ Nếu đã có chứng chỉ TLS mà điện thoại tin cậy, đặt `HTTPS_CE
 
 ### Chế độ AR
 
+Bấm **AR** trên điện thoại để mở trình xem tương thích cho model đang chọn. Nút **···** hiện khi có các lựa chọn khác.
+
 | Thiết bị | Nút AR | Hỗ trợ |
 |---|---|---|
-| Chrome Android có ARCore | **Đặt model bằng WebXR** | Di chuyển camera để dò bề mặt rồi chạm để đặt. Dùng nút `−` và `+` để chỉnh kích thước. Dùng được cho mesh, cloud và splat. |
-| Safari iPhone / iPad | **Mở bằng AR Quick Look** | USDZ dùng tệp gốc. Với GLB hoặc PLY dạng mesh, bấm **Tạo bản Quick Look** rồi mở. Bản xuất chuyển hình học và vật liệu tương thích sang USDZ. |
+| Chrome Android có ARCore | **Đặt model bằng WebXR** | Di chuyển camera để dò bề mặt rồi chạm để đặt. Dùng nút `−` và `+` để chỉnh kích thước. Dùng được cho GLB, USDZ, PLY và 3DGS. |
+| Chrome Android | **Mở bằng Scene Viewer** | Dùng cho GLB có URL HTTPS mà ứng dụng Android truy cập được. File chọn riêng trong trình duyệt dùng WebXR. |
+| Safari iPhone / iPad | **Mở bằng AR Quick Look** | USDZ mở nguyên tệp. GLB và PLY dạng mesh tương thích được chuẩn bị thành USDZ khi tải model. |
 | Android và iOS qua HTTPS | **Chồng model lên camera** | Camera sau làm nền cho model. Kéo hoặc chụm để điều chỉnh, kể cả với 3DGS PLY trên iPhone. Chế độ này dùng thao tác tay, không neo model vào bề mặt. |
 
 Quick Look có thể hiển thị khác viewer do vật liệu và animation. Nếu bản chuyển từ GLB chưa đạt kết quả mong muốn, nhập USDZ đã xuất từ công cụ dựng model. [AR Quick Look](https://developer.apple.com/quick-look-gallery/) · [USDZExporter](https://threejs.org/docs/pages/USDZExporter.html)

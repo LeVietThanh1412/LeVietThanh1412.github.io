@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { ModelLoader, disposeModel } from './models.js';
 import { SceneLighting } from './lighting.js';
 import { ViewportNavigation } from './navigation.js';
+import { usdzMime } from './ar.js';
 
 const defaults = new THREE.Vector3(0.12, 0.24, 1).normalize();
 const unit = 2.7;
@@ -224,11 +225,16 @@ export class Stage {
   }
 
   async startXR() {
+    const asset = this.asset;
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test'],
-      optionalFeatures: this.asset.kind === 'mesh' ? ['dom-overlay', 'light-estimation'] : ['dom-overlay'],
+      optionalFeatures: asset.kind === 'mesh' ? ['dom-overlay', 'light-estimation'] : ['dom-overlay'],
       domOverlay: { root: this.xrOverlay }
     });
+    if (this.asset !== asset) {
+      await session.end();
+      throw new Error('Model đã đổi. Bấm AR lại để mở model đang xem.');
+    }
     this.stopCamera();
     session.addEventListener('end', () => this.endXR(), { once: true });
     try {
@@ -320,11 +326,12 @@ export class Stage {
     }
   }
 
-  async makeQuickLook() {
+  async makeQuickLook(signal) {
     const [{ USDZExporter }, { decompress }] = await Promise.all([
       import('three/addons/exporters/USDZExporter.js'),
       import('three/addons/utils/WebGLTextureUtils.js')
     ]);
+    signal?.throwIfAborted();
     const exporter = new USDZExporter();
     exporter.setTextureUtils({ decompress });
     const copy = this.pivot.clone();
@@ -332,6 +339,7 @@ export class Stage {
     wrapper.scale.setScalar(xrWidth / unit);
     wrapper.add(copy);
     const data = await exporter.parseAsync(wrapper, { maxTextureSize: 2048 });
-    return URL.createObjectURL(new Blob([data], { type: 'model/vnd.usdz+zip' }));
+    signal?.throwIfAborted();
+    return new Blob([data], { type: usdzMime });
   }
 }

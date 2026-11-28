@@ -67,6 +67,8 @@
         <div class="modes">
           <button class="button mode-button" id="orbit" type="button" aria-pressed="true">3D</button>
           <button class="button mode-button" id="ar" type="button" aria-pressed="false"><span class="ar-glyph" aria-hidden="true">⌑</span> AR</button>
+          <a class="button mode-button quick-link ar-native" id="ar-native" hidden><img alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
+          <button class="button mode-button ar-menu" id="ar-options-button" type="button" aria-label="Tùy chọn AR" title="Tùy chọn AR" hidden>···</button>
         </div>
       </header>
 
@@ -141,7 +143,8 @@
     <p id="ar-help"></p>
     <div class="ar-options">
       <button class="button primary" id="webxr" type="button" hidden>Đặt model bằng WebXR</button>
-      <button class="button primary" id="prepare-usdz" type="button" hidden>Tạo bản Quick Look</button>
+      <a class="button primary" id="scene-viewer" hidden>Mở bằng Scene Viewer</a>
+      <button class="button" id="prepare-usdz" type="button" hidden>Thử chuẩn bị Quick Look lại</button>
       <button class="button" id="camera" type="button" hidden>Chồng model lên camera</button>
       <a class="button primary quick-link" id="quick-look" rel="ar" aria-label="Mở bằng AR Quick Look" hidden><img alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a>
       <a class="button primary" id="secure-link" hidden>Mở viewer bằng HTTPS</a>

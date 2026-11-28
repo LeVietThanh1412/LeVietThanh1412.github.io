@@ -49,7 +49,6 @@ export class ModelLoader {
     let SparkRenderer;
     let bounds;
     let focusBounds;
-    let usdzBlob;
     let exportable = false;
     try {
       if (kind === 'splats') {
@@ -73,7 +72,6 @@ export class ModelLoader {
         await new Promise((resolve, reject) => {
           object = new USDLoader(manager).parse(buffer.buffer, '', resolve, reject);
         });
-        if (model.staticDemo) usdzBlob = new Blob([buffer], { type: 'model/vnd.usdz+zip' });
       } else {
         object = makePly(buffer, kind);
         exportable = kind === 'mesh';
@@ -82,7 +80,7 @@ export class ModelLoader {
       bounds ??= new THREE.Box3().setFromObject(object);
       const length = bounds.getSize(new THREE.Vector3()).length();
       if (!Number.isFinite(length) || bounds.isEmpty()) throw new Error('Không tìm thấy hình học hợp lệ.');
-      return { ...model, object, bounds, focusBounds, kind, rotationX, SparkRenderer, mixer, exportable, usdzBlob };
+      return { ...model, object, bounds, focusBounds, kind, rotationX, SparkRenderer, mixer, exportable };
     } catch (error) {
       if (object) disposeModel({ object, kind, mixer });
       throw error;

@@ -142,6 +142,8 @@ dialog p{font-size:.84rem;color:var(--muted);line-height:1.55;margin:10px 0}
 .quick-link{position:relative}
 .quick-link::after{content:'Mở bằng AR Quick Look'}
 .quick-link img{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.ar-native::after{content:'⌑ AR'}
+.mode-button.ar-menu{min-width:32px;padding:0 7px;letter-spacing:.03em}
 #ar-status:empty{display:none}
 .xr-overlay{display:none;position:fixed;inset:0;pointer-events:none}
 .in-xr .xr-overlay{display:block}
