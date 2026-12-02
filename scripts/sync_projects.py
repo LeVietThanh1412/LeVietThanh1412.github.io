@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "scripts/projects.config.json"
 SNAPSHOT = ROOT / "assets/data/projects.json"
+CATEGORY_LABELS = {"ai": "AI & Data", "systems": "Systems", "web": "Web & Apps"}
 
 
 def request(url, *, api=False):
@@ -143,33 +144,86 @@ def artwork(kind):
 
 def render_project(project, index):
     p = project
-    title, description, url = escape(p["title"]), escape(p["description"]), escape(p["url"], quote=True)
-    search = escape(" ".join([p["name"], p["title"], p["description"], p["language"], p["category"]]), quote=True)
-    live = bool(p["demo_url"]) and p["demo_status"] == "ok"
-    live_label = escape(p.get("live_label", "Web ↗"))
-    live_link = f'<a class="live-link" href="{escape(p["demo_url"], quote=True)}" target="_blank" rel="noopener" aria-label="{live_label.removesuffix(" ↗")} {title}">{live_label}</a>' if live else ""
-    tags = '<span class="fork-label">FORK</span>' if p["fork"] else ""
-    if p["archived"]:
+    raw_category = p.get("category") or "other"
+    category = escape(raw_category, quote=True)
+    cat_label = escape(CATEGORY_LABELS.get(raw_category, "Other"))
+    name_raw = p["name"]
+    name = escape(name_raw)
+    title = escape(p["title"])
+    description = escape(p["description"])
+    url = escape(p["url"], quote=True)
+    language_raw = p.get("language") or ""
+    language_class = re.sub(r"[^a-z-]", "", language_raw.lower().replace(" ", "-"))
+    language = escape(language_raw or "—")
+    search = escape(" ".join([name_raw, p["title"], p["description"], language_raw, raw_category]), quote=True)
+    demo_url_raw = p.get("demo_url") or ""
+    live = bool(demo_url_raw) and p.get("demo_status") == "ok"
+    live_label_raw = p.get("live_label") or "Web ↗"
+    live_label = escape(live_label_raw)
+    live_label_clean = escape(live_label_raw.removesuffix(" ↗").strip(), quote=True)
+    live_link = (
+        f'<a class="live-link" href="{escape(demo_url_raw, quote=True)}" target="_blank" '
+        f'rel="noopener" aria-label="{live_label_clean} {title}">{live_label}</a>'
+        if live
+        else ""
+    )
+    tags = '<span class="fork-label">FORK</span>' if p.get("fork") else ""
+    if p.get("archived"):
         tags += '<span class="fork-label">ARCHIVED</span>'
-    stars = f'<span aria-label="{p["stars"]} sao">☆ {p["stars"]}</span>' if p["stars"] else ""
-    language_class = re.sub(r"[^a-z-]", "", p["language"].lower().replace(" ", "-"))
-    language = escape(p["language"] or "—")
-    return f'''<article class="project-row" data-category="{escape(p['category'])}" data-live="{str(live).lower()}" data-search="{search}">
+    stars_count = int(p.get("stars") or 0)
+    stars = f'<span aria-label="{stars_count} sao">☆ {stars_count}</span>' if stars_count else ""
+    pushed_at = escape(p.get("pushed_at") or "", quote=True)
+    return f'''<article class="project-row" data-category="{category}" data-live="{str(live).lower()}" data-stars="{stars_count}" data-pushed="{pushed_at}" data-search="{search}">
   <span class="project-number" aria-hidden="true">{index:02d}</span>
-  <div class="project-info"><h3 class="project-title"><a href="{url}" target="_blank" rel="noopener">{title}<span class="title-arrow" aria-hidden="true">↗</span></a></h3><p class="project-description">{description}</p><div class="project-meta"><span>{escape(p['name'])}</span>{tags}{stars}</div></div>
+  <div class="project-info">
+    <div class="project-headline">
+      <h3 class="project-title"><a href="{url}" target="_blank" rel="noopener">{title}<span class="title-arrow" aria-hidden="true">↗</span></a></h3>
+      <span class="project-cat-badge">{cat_label}</span>
+    </div>
+    <p class="project-description">{description}</p>
+    <div class="project-meta"><span class="project-repo">{name}</span>{tags}{stars}</div>
+  </div>
   <span class="language"><span class="language-dot lang-{language_class}"></span>{language}</span>
-  <div class="project-links">{live_link}<a class="source-link" href="{url}" target="_blank" rel="noopener" aria-label="Mã nguồn {title}">↗</a></div>
+  <div class="project-links">{live_link}<a class="source-link" href="{url}" target="_blank" rel="noopener" aria-label="Mã nguồn {title}">Code ↗</a></div>
 </article>'''
 
 
 def render_demo(project, index):
     p = project
     title = escape(p["title"])
-    url = escape(p["demo_url"], quote=True)
-    path = escape(p["demo_url"].removeprefix("https://").removeprefix("http://").rstrip("/"))
-    return f'''<article class="demo-card">
-  <a class="demo-preview preview-{escape(p['art'])}" href="{url}" target="_blank" rel="noopener" aria-label="Trải nghiệm {title}"><span class="demo-index">EXPERIMENT / {index:02d}</span>{artwork(p['art'])}<span class="demo-open" aria-hidden="true">↗</span></a>
-  <div class="demo-caption"><div class="demo-title-line"><h3><a href="{url}" target="_blank" rel="noopener">{title}</a></h3><a class="demo-source" href="{escape(p['url'], quote=True)}" target="_blank" rel="noopener" aria-label="Mã nguồn {title}">CODE ↗</a></div><p>{escape(p['description'])}</p><a class="demo-path" href="{url}" target="_blank" rel="noopener">{path} ↗</a></div>
+    description = escape(p["description"])
+    demo_url_raw = p.get("demo_url") or ""
+    demo_url = escape(demo_url_raw, quote=True)
+    url = escape(p["url"], quote=True)
+    path = escape(demo_url_raw.removeprefix("https://").removeprefix("http://").rstrip("/"))
+    category = escape(p.get("category") or "web", quote=True)
+    art_key = p.get("art") or "default"
+    art = escape(art_key, quote=True)
+    language = escape(p.get("language") or "Web")
+    live_label_raw = p.get("live_label") or "Mở demo ↗"
+    live_label = escape(live_label_raw)
+    live_label_clean = escape(live_label_raw.removesuffix(" ↗").strip(), quote=True)
+    return f'''<article class="demo-card" data-category="{category}">
+  <a class="demo-preview preview-{art}" href="{demo_url}" target="_blank" rel="noopener" aria-label="Trải nghiệm {title}">
+    <div class="demo-preview-head">
+      <span class="demo-index">EXPERIMENT / {index:02d}</span>
+      <span class="demo-lang">{language}</span>
+    </div>
+    {artwork(art_key)}
+    <span class="demo-open" aria-hidden="true">Mở demo ↗</span>
+  </a>
+  <div class="demo-caption">
+    <div class="demo-title-line">
+      <h3><a href="{demo_url}" target="_blank" rel="noopener">{title}</a></h3>
+      <span class="demo-status-badge"><span class="status-dot" aria-hidden="true"></span>LIVE</span>
+    </div>
+    <p class="demo-desc">{description}</p>
+    <p class="demo-host">{path}</p>
+    <div class="demo-actions">
+      <a class="demo-btn demo-btn-primary" href="{demo_url}" target="_blank" rel="noopener" aria-label="{live_label_clean} {title}">{live_label}</a>
+      <a class="demo-btn demo-btn-secondary" href="{url}" target="_blank" rel="noopener" aria-label="Mã nguồn {title}">GitHub ↗</a>
+    </div>
+  </div>
 </article>'''
 
 

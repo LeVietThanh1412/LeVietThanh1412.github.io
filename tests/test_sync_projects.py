@@ -3,12 +3,14 @@ from copy import deepcopy
 from pathlib import Path
 import json
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import build_site
 import sync_projects as sync
 
 
@@ -130,6 +132,112 @@ class CatalogTests(unittest.TestCase):
             data = sync.collect(config)
         self.assertEqual([p["name"] for p in data["projects"]], ["extension", "newest"])
         self.assertIn("Cài đặt ↗", sync.render_project(data["projects"][0], 1))
+
+    def test_render_demo_contract_and_escaping(self):
+        malicious = '<script>alert("xss")</script>'
+        demo = {
+            "name": "demo-app",
+            "title": f"Safe {malicious}",
+            "description": f"Desc {malicious}",
+            "url": "https://github.com/example/demo-app",
+            "language": "TypeScript",
+            "category": "web",
+            "art": "3d",
+            "demo_url": "https://thanhtech.cloud/demo-app/",
+            "demo_status": "ok",
+            "live_label": "Mở thử ↗",
+        }
+        html = sync.render_demo(demo, 2)
+        self.assertIn('<article class="demo-card" data-category="web">', html)
+        self.assertIn("EXPERIMENT / 02", html)
+        self.assertIn('<span class="demo-lang">TypeScript</span>', html)
+        self.assertIn('<span class="demo-status-badge"><span class="status-dot" aria-hidden="true"></span>LIVE</span>', html)
+        self.assertIn('<div class="demo-actions">', html)
+        self.assertIn('aria-label="Mở thử Safe &lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"', html)
+        self.assertIn("GitHub ↗", html)
+        self.assertNotIn("<script>", html)
+        self.assertIn("&lt;script&gt;", html)
+
+    def test_render_project_category_badges_and_metadata(self):
+        cases = [
+            ("ai", "AI &amp; Data"),
+            ("systems", "Systems"),
+            ("web", "Web &amp; Apps"),
+            ("unknown", "Other"),
+        ]
+        for category, expected_badge in cases:
+            with self.subTest(category=category):
+                project = {
+                    "name": "proj",
+                    "title": 'Title "<bad>"',
+                    "description": "Desc & info",
+                    "url": "https://github.com/example/proj",
+                    "language": "Python",
+                    "category": category,
+                    "stars": 13,
+                    "fork": False,
+                    "archived": True,
+                    "pushed_at": "2026-10-18T00:00:00Z",
+                    "demo_url": "",
+                    "demo_status": "none",
+                }
+                html = sync.render_project(project, 5)
+                self.assertIn(f'<span class="project-cat-badge">{expected_badge}</span>', html)
+                self.assertIn('data-stars="13"', html)
+                self.assertIn('data-pushed="2026-10-18T00:00:00Z"', html)
+                self.assertIn("ARCHIVED", html)
+                self.assertIn("Code ↗", html)
+                self.assertNotIn("<bad>", html)
+                self.assertIn("&lt;bad&gt;", html)
+
+    def test_build_site_copies_and_hash_versions_assets_in_temp_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_root = Path(tmp)
+            (temp_root / "assets" / "css").mkdir(parents=True)
+            (temp_root / "assets" / "js").mkdir(parents=True)
+            (temp_root / "anh").mkdir()
+            (temp_root / "icon").mkdir()
+            (temp_root / "swarm-cursors" / "swarm-rebuild").mkdir(parents=True)
+
+            (temp_root / "CNAME").write_text("thanhtech.cloud\n", encoding="utf-8")
+            (temp_root / "CV.pdf").write_bytes(b"%PDF-1.4\n")
+            (temp_root / "anh" / "photo.txt").write_text("img", encoding="utf-8")
+            (temp_root / "icon" / "ico.txt").write_text("ico", encoding="utf-8")
+            (temp_root / "assets" / "css" / "style.css").write_text("body{color:#111}", encoding="utf-8")
+            (temp_root / "assets" / "js" / "catalog.js").write_text("window.ThanhTechCatalog={};", encoding="utf-8")
+            (temp_root / "assets" / "js" / "script.js").write_text("console.log('ok');", encoding="utf-8")
+            (temp_root / "swarm-cursors" / "swarm-rebuild" / "swarm.js").write_text("window.__swarmRebuild={};", encoding="utf-8")
+            (temp_root / "index.html").write_text(
+                '<!doctype html><html><head>'
+                '<link rel="stylesheet" href="assets/css/style.css">'
+                '<script src="assets/js/catalog.js" defer></script>'
+                '<script src="assets/js/script.js" defer></script>'
+                '<script src="swarm-cursors/swarm-rebuild/swarm.js" data-swarm-intro defer></script>'
+                '</head><body></body></html>\n',
+                encoding="utf-8",
+            )
+
+            output = build_site.build(temp_root)
+            self.assertEqual(output, temp_root / "_site")
+            self.assertTrue((output / ".nojekyll").is_file())
+            self.assertTrue((output / "CNAME").is_file())
+            self.assertTrue((output / "CV.pdf").is_file())
+            built_html = (output / "index.html").read_text(encoding="utf-8")
+            for asset in (
+                "assets/css/style.css",
+                "assets/js/catalog.js",
+                "assets/js/script.js",
+                "swarm-cursors/swarm-rebuild/swarm.js",
+            ):
+                self.assertRegex(built_html, rf'"{asset}\?v=[0-9a-f]{{12}}"')
+
+            # Missing optional asset should not crash build().
+            (temp_root / "swarm-cursors" / "swarm-rebuild" / "swarm.js").unlink()
+            (output / "swarm-cursors" / "swarm-rebuild" / "swarm.js").unlink()
+            output_partial = build_site.build(temp_root)
+            partial_html = (output_partial / "index.html").read_text(encoding="utf-8")
+            self.assertIn('"swarm-cursors/swarm-rebuild/swarm.js"', partial_html)
+            self.assertRegex(partial_html, r'"assets/js/catalog\.js\?v=[0-9a-f]{12}"')
 
 
 if __name__ == "__main__":
